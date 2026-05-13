@@ -898,6 +898,11 @@ struct task_struct {
 
 	/* Unserialized, strictly 'current' */
 
+#ifndef __GENKSYMS__
+	/* Save user-dumpable when mm goes away */
+	unsigned			user_dumpable:1;
+#endif
+
 	/* Bit to tell LSMs we're in execve(): */
 	unsigned			in_execve:1;
 	unsigned			in_iowait:1;
