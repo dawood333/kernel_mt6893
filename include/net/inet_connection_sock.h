@@ -129,7 +129,13 @@ struct inet_connection_sock {
 		__u16		  rcv_mss;	 /* MSS used for delayed ACK decisions	   */ 
 	} icsk_ack;
 	struct {
+#ifdef __GENKSYMS__
 		int		  enabled;
+#else
+		/* Split of the former int to keep struct layout and CRCs */
+		u8		  enabled;
+		u8		  unhashed_state; /* sk_state at unhash time */
+#endif
 
 		/* Range of MTUs to search */
 		int		  search_high;
