@@ -3929,6 +3929,10 @@ static bool age_lruvec(struct lruvec *lruvec, struct scan_control *sc, unsigned 
 
 	VM_WARN_ON_ONCE(sc->memcg_low_reclaim);
 
+	/* A cgroup protected by memory.min has nothing to reclaim */
+	if (mem_cgroup_protected(NULL, lruvec_memcg(lruvec)) == MEMCG_PROT_MIN)
+		return false;
+
 	need_aging = should_run_aging(lruvec, max_seq, min_seq, sc, swappiness, &nr_to_scan);
 
 	if (min_ttl) {
@@ -5556,12 +5560,20 @@ static bool shrink_node(pg_data_t *pgdat, struct scan_control *sc)
 			unsigned long reclaimed;
 			unsigned long scanned;
 
-			if (mem_cgroup_low(root, memcg)) {
+			switch (mem_cgroup_protected(root, memcg)) {
+			case MEMCG_PROT_MIN:
+				/* Hard protection, never reclaimed */
+				continue;
+			case MEMCG_PROT_LOW:
+				/* Soft protection, reclaimed as a last resort */
 				if (!sc->memcg_low_reclaim) {
 					sc->memcg_low_skipped = 1;
 					continue;
 				}
 				memcg_memory_event(memcg, MEMCG_LOW);
+				break;
+			case MEMCG_PROT_NONE:
+				break;
 			}
 
 			reclaimed = sc->nr_reclaimed;
