@@ -169,7 +169,7 @@
  */
 
 #define EVICTION_SHIFT	(RADIX_TREE_EXCEPTIONAL_ENTRY + \
-			 1 + NODES_SHIFT + MEM_CGROUP_ID_SHIFT)
+			 2 + NODES_SHIFT + MEM_CGROUP_ID_SHIFT)
 #define EVICTION_MASK	(~0UL >> EVICTION_SHIFT)
 
 /*
@@ -183,8 +183,9 @@
 static unsigned int bucket_order __read_mostly;
 
 static void *pack_shadow(int memcgid, pg_data_t *pgdat, unsigned long eviction,
-			 bool workingset)
+			 bool workingset, bool memcg_reclaim)
 {
+	eviction = (eviction << 1) | memcg_reclaim;
 	eviction = (eviction << MEM_CGROUP_ID_SHIFT) | memcgid;
 	eviction = (eviction << NODES_SHIFT) | pgdat->node_id;
 	eviction = (eviction << 1) | workingset;
@@ -194,7 +195,8 @@ static void *pack_shadow(int memcgid, pg_data_t *pgdat, unsigned long eviction,
 }
 
 static void unpack_shadow(void *shadow, int *memcgidp, pg_data_t **pgdat,
-			  unsigned long *evictionp, bool *workingsetp)
+			  unsigned long *evictionp, bool *workingsetp,
+			  bool *memcg_reclaimp)
 {
 	unsigned long entry = (unsigned long)shadow;
 	int memcgid, nid;
@@ -207,6 +209,8 @@ static void unpack_shadow(void *shadow, int *memcgidp, pg_data_t **pgdat,
 	entry >>= NODES_SHIFT;
 	memcgid = entry & ((1UL << MEM_CGROUP_ID_SHIFT) - 1);
 	entry >>= MEM_CGROUP_ID_SHIFT;
+	*memcg_reclaimp = entry & 1;
+	entry >>= 1;
 
 	*memcgidp = memcgid;
 	*pgdat = NODE_DATA(nid);
@@ -214,9 +218,29 @@ static void unpack_shadow(void *shadow, int *memcgidp, pg_data_t **pgdat,
 	*workingsetp = workingset;
 }
 
+/*
+ * A refault of a page that was evicted by cgroup limit reclaim says nothing
+ * about system-wide memory pressure. Account it to the memcg only, so that it
+ * does not show up in /proc/vmstat where userspace (lmkd) watches it.
+ */
+static void mod_refault_state(struct lruvec *lruvec, enum node_stat_item idx,
+			      int val, bool memcg_only)
+{
+	unsigned long flags;
+
+	if (!memcg_only) {
+		mod_lruvec_state(lruvec, idx, val);
+		return;
+	}
+
+	local_irq_save(flags);
+	__mod_lruvec_memcg_state(lruvec, idx, val);
+	local_irq_restore(flags);
+}
+
 #ifdef CONFIG_LRU_GEN
 
-void *lru_gen_eviction(struct page *page)
+void *lru_gen_eviction(struct page *page, bool memcg_reclaim)
 {
 	int hist;
 	unsigned long token;
@@ -240,7 +264,8 @@ void *lru_gen_eviction(struct page *page)
 	hist = lru_hist_from_seq(min_seq);
 	atomic_long_add(delta, &lrugen->evicted[hist][type][tier]);
 
-	return pack_shadow(mem_cgroup_id(memcg), pgdat, token, refs);
+	return pack_shadow(mem_cgroup_id(memcg), pgdat, token, refs,
+			   memcg_reclaim);
 }
 
 void lru_gen_refault(struct page *page, void *shadow)
@@ -248,6 +273,7 @@ void lru_gen_refault(struct page *page, void *shadow)
 	int hist, tier, refs;
 	int memcg_id;
 	bool workingset;
+	bool memcg_reclaim;
 	unsigned long token;
 	unsigned long min_seq;
 	struct lruvec *lruvec;
@@ -257,7 +283,8 @@ void lru_gen_refault(struct page *page, void *shadow)
 	int type = page_is_file_cache(page);
 	int delta = hpage_nr_pages(page);
 
-	unpack_shadow(shadow, &memcg_id, &pgdat, &token, &workingset);
+	unpack_shadow(shadow, &memcg_id, &pgdat, &token, &workingset,
+		      &memcg_reclaim);
 
 	if (pgdat != page_pgdat(page))
 		return;
@@ -271,7 +298,8 @@ void lru_gen_refault(struct page *page, void *shadow)
 	lruvec = mem_cgroup_lruvec(pgdat, memcg);
 	lrugen = &lruvec->lrugen;
 
-	mod_lruvec_state(lruvec, WORKINGSET_REFAULT + type, delta);
+	mod_refault_state(lruvec, WORKINGSET_REFAULT + type, delta,
+	  memcg_reclaim);
 
 	min_seq = READ_ONCE(lrugen->min_seq[type]);
 	if ((token >> LRU_REFS_WIDTH) != (min_seq & (EVICTION_MASK >> LRU_REFS_WIDTH)))
@@ -283,7 +311,8 @@ void lru_gen_refault(struct page *page, void *shadow)
 	tier = lru_tier_from_refs(refs);
 
 	atomic_long_add(delta, &lrugen->refaulted[hist][type][tier]);
-	mod_lruvec_state(lruvec, WORKINGSET_ACTIVATE + type, delta);
+	mod_refault_state(lruvec, WORKINGSET_ACTIVATE + type, delta,
+	  memcg_reclaim);
 
 	/*
 	 * Count the following two cases as stalls:
@@ -294,7 +323,8 @@ void lru_gen_refault(struct page *page, void *shadow)
 	 */
 	if (lru_gen_in_fault() || refs == BIT(LRU_REFS_WIDTH)) {
 		SetPageWorkingset(page);
-		mod_lruvec_state(lruvec, WORKINGSET_RESTORE + type, delta);
+		mod_refault_state(lruvec, WORKINGSET_RESTORE + type, delta,
+		  memcg_reclaim);
 	}
 unlock:
 	rcu_read_unlock();
@@ -302,7 +332,7 @@ unlock:
 
 #else /* !CONFIG_LRU_GEN */
 
-void *lru_gen_eviction(struct page *page)
+void *lru_gen_eviction(struct page *page, bool memcg_reclaim)
 {
 	return NULL;
 }
@@ -321,7 +351,8 @@ void lru_gen_refault(struct page *page, void *shadow)
  * Returns a shadow entry to be stored in @mapping->page_tree in place
  * of the evicted @page so that a later refault can be detected.
  */
-void *workingset_eviction(struct address_space *mapping, struct page *page)
+void *workingset_eviction(struct address_space *mapping, struct page *page,
+			  bool memcg_reclaim)
 {
 	struct pglist_data *pgdat = page_pgdat(page);
 	struct mem_cgroup *memcg = page_memcg(page);
@@ -330,7 +361,7 @@ void *workingset_eviction(struct address_space *mapping, struct page *page)
 	struct lruvec *lruvec;
 
 	if (lru_gen_enabled())
-		return lru_gen_eviction(page);
+		return lru_gen_eviction(page, memcg_reclaim);
 
 	/* Page is fully exclusive and pins page->mem_cgroup */
 	VM_BUG_ON_PAGE(PageLRU(page), page);
@@ -340,7 +371,8 @@ void *workingset_eviction(struct address_space *mapping, struct page *page)
 	lruvec = mem_cgroup_lruvec(pgdat, memcg);
 	eviction = atomic_long_inc_return(&lruvec->inactive_age);
 	eviction >>= bucket_order;
-	return pack_shadow(memcgid, pgdat, eviction, PageWorkingset(page));
+	return pack_shadow(memcgid, pgdat, eviction, PageWorkingset(page),
+			   memcg_reclaim);
 }
 
 /**
@@ -361,6 +393,7 @@ void workingset_refault(struct page *page, void *shadow)
 	struct lruvec *lruvec;
 	unsigned long refault;
 	bool workingset;
+	bool memcg_reclaim;
 	int memcgid;
 
 	if (lru_gen_enabled()) {
@@ -368,7 +401,8 @@ void workingset_refault(struct page *page, void *shadow)
 		return;
 	}
 
-	unpack_shadow(shadow, &memcgid, &pgdat, &eviction, &workingset);
+	unpack_shadow(shadow, &memcgid, &pgdat, &eviction, &workingset,
+		      &memcg_reclaim);
 	eviction <<= bucket_order;
 
 	rcu_read_lock();
@@ -413,7 +447,7 @@ void workingset_refault(struct page *page, void *shadow)
 	 */
 	refault_distance = (refault - eviction) & EVICTION_MASK;
 
-	inc_lruvec_state(lruvec, WORKINGSET_REFAULT);
+	mod_refault_state(lruvec, WORKINGSET_REFAULT, 1, memcg_reclaim);
 
 	/*
 	 * Compare the distance to the existing workingset size. We
@@ -425,12 +459,13 @@ void workingset_refault(struct page *page, void *shadow)
 
 	SetPageActive(page);
 	atomic_long_inc(&lruvec->inactive_age);
-	inc_lruvec_state(lruvec, WORKINGSET_ACTIVATE);
+	mod_refault_state(lruvec, WORKINGSET_ACTIVATE, 1, memcg_reclaim);
 
 	/* Page was active prior to eviction */
 	if (workingset) {
 		SetPageWorkingset(page);
-		inc_lruvec_state(lruvec, WORKINGSET_RESTORE);
+		mod_refault_state(lruvec, WORKINGSET_RESTORE, 1,
+				  memcg_reclaim);
 	}
 out:
 	rcu_read_unlock();

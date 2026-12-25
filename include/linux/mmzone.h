@@ -407,7 +407,7 @@ struct lru_gen_mm_walk {
 
 void lru_gen_init_lruvec(struct lruvec *lruvec);
 void lru_gen_look_around(struct page_vma_mapped_walk *pvmw);
-void *lru_gen_eviction(struct page *page);
+void *lru_gen_eviction(struct page *page, bool memcg_reclaim);
 void lru_gen_refault(struct page *page, void *shadow);
 
 #ifdef CONFIG_MEMCG
@@ -426,7 +426,7 @@ static inline void lru_gen_look_around(struct page_vma_mapped_walk *pvmw)
 }
 
 #ifdef CONFIG_MEMCG
-static inline void *lru_gen_eviction(struct page *page)
+static inline void *lru_gen_eviction(struct page *page, bool memcg_reclaim)
 {
 	return NULL;
 }
