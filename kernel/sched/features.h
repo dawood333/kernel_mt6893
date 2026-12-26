@@ -95,11 +95,13 @@ SCHED_FEAT(UTIL_EST, true)
  * HMP scheduling. Use dynamic threshold depends on system load and
  * CPU capacity to make schedule decisions.
  */
-#ifdef CONFIG_SCHED_HMP
-SCHED_FEAT(SCHED_HMP, true)
-#else
+/*
+ * Keep the HMP code built (MTK_SCHED_BOOST, RQAVG_KS/US and CPULOAD depend
+ * on CONFIG_SCHED_HMP) but leave the feature off by default so the little
+ * and big clusters are driven by the EAS path only. The runtime knob
+ * /sys/devices/system/cpu/eas/enable can still switch back to hybrid (2).
+ */
 SCHED_FEAT(SCHED_HMP, false)
-#endif
 
 /*
  * Energy aware scheduling. Use platform energy model to guide scheduling
