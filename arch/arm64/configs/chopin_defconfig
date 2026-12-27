@@ -204,7 +204,12 @@ CONFIG_MTK_CHIP=y
 CONFIG_MTK_IDLE_BALANCE_ENHANCEMENT=y
 CONFIG_MTK_SCHED_EAS_POWER_SUPPORT=y
 CONFIG_MTK_SCHED_MULTI_GEARS=y
-CONFIG_SCHED_HMP=y
+# SCHED_HMP, SCHED_HMP_PLUS, SCHED_HMP_PRIO_FILTER and
+# HMP_FREQUENCY_INVARIANT_SCALE are left disabled on purpose: the little and
+# big clusters are driven by EAS only. kernel/sched/hmp.c is still built
+# because the EAS path needs hmp_domains/hmp_cpu_domain/init_hmp_domains().
+# CONFIG_SCHED_HMP is not set
+# CONFIG_HMP_FREQUENCY_INVARIANT_SCALE is not set
 CONFIG_MTK_SCHED_BOOST=y
 CONFIG_MTK_SCHED_RQAVG_KS=y
 CONFIG_MTK_SCHED_RQAVG_US=y

@@ -104,7 +104,7 @@ config SCHED_HMP_PRIO_FILTER_VAL
 
 config HMP_FREQUENCY_INVARIANT_SCALE
 	bool "(EXPERIMENTAL) Frequency-Invariant Tracked Load for HMP"
-	depends on !ARCH_SCALE_INVARIANT_CPU_CAPACITY
+	depends on SCHED_HMP && !ARCH_SCALE_INVARIANT_CPU_CAPACITY
 	help
 	  Scales the current load contribution in line with the frequency
 	  of the CPU that the task was executed on.
@@ -131,7 +131,7 @@ config SCHED_HMP_PLUS
 
 config MTK_SCHED_BOOST
 	bool "mtk scheduling boost enhancement"
-	depends on SCHED_DEBUG && CPUSETS && SCHED_HMP && \
+	depends on SCHED_DEBUG && CPUSETS && SMP && \
 		DEFAULT_USE_ENERGY_AWARE
 	default n
 	help
@@ -145,7 +145,7 @@ menu "MTK runqueue statistic calculation"
 
 config MTK_SCHED_RQAVG_KS
 	bool "Enable runqueue stat calculation used in kernel space operation"
-	depends on SMP && SCHED_HMP
+	depends on SMP
 	help
 	  MTK ruqueue statistic kernel space CPUfreq governors, e.g., hotplug
 	  TLP estimation,
@@ -154,7 +154,7 @@ config MTK_SCHED_RQAVG_KS
 
 config MTK_SCHED_RQAVG_US
 	bool "Enable runqueue stat calculation used in user space operation"
-	depends on SMP && SCHED_HMP && HIGH_RES_TIMERS
+	depends on SMP && HIGH_RES_TIMERS
 	help
 	  MTK runqueue staticsic calculation
 	  used in user space operation.

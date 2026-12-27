@@ -812,7 +812,7 @@ static unsigned int aggressive_idle_pull(int this_cpu)
 	/*
 	 * aggressive idle balance for min_cap/idle_prefer
 	 */
-	if (hmp_cpu_is_slowest(this_cpu)) {
+	if (sched_cpu_is_little(this_cpu)) {
 		hmp_slowest_idle_prefer_pull(this_cpu, &p, &target);
 		if (p) {
 			trace_sched_hmp_migrate(p, this_cpu, 0x10);

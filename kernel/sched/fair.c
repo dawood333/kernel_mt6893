@@ -7674,7 +7674,7 @@ static inline int find_best_target(struct task_struct *p, int *backup_cpu,
 			 * Check if little core will use frequency
 			 * higher than truning point.
 			 */
-			if (hmp_cpu_is_slowest(i) &&
+			if (sched_cpu_is_little(i) &&
 				freq_util(new_util) > cpu_eff_tp)
 				turning = true;
 			else
@@ -11152,21 +11152,25 @@ more_balance:
 			}
 #endif
 
-#ifdef CONFIG_SCHED_HMP
 			/*
 			 * If cpu_util + new task_util is overutil,
-			 * we don't migrate this task.
+			 * we don't migrate this task. This also applies to
+			 * the EAS placement path, so the check is kept even
+			 * when CONFIG_SCHED_HMP is disabled.
 			 */
-			int cpu = env.dst_cpu;
-			unsigned long util = cpu_util_without(cpu, busiest->curr) +
-						task_util_est(busiest->curr);
-			if ((capacity_of(env.dst_cpu) * 1024) <
-			uclamp_rq_util_with(cpu_rq(cpu), util, busiest->curr) * capacity_margin) {
-				raw_spin_unlock_irqrestore(&busiest->lock, flags);
-				env.flags |= LBF_ALL_PINNED;
-				goto out_one_pinned;
+			{
+				int cpu = env.dst_cpu;
+				unsigned long util =
+					cpu_util_without(cpu, busiest->curr) +
+					task_util_est(busiest->curr);
+
+				if ((capacity_of(env.dst_cpu) * 1024) <
+				uclamp_rq_util_with(cpu_rq(cpu), util, busiest->curr) * capacity_margin) {
+					raw_spin_unlock_irqrestore(&busiest->lock, flags);
+					env.flags |= LBF_ALL_PINNED;
+					goto out_one_pinned;
+				}
 			}
-#endif
 
 			/*
 			 * ->active_balance synchronizes accesses to

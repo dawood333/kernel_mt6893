@@ -1976,6 +1976,65 @@ static inline unsigned long capacity_orig_of(int cpu)
 	return cpu_rq(cpu)->cpu_capacity_orig;
 }
 
+/*
+ * Big/little classification used by the EAS, RT interop and sched boost
+ * paths. With CONFIG_SCHED_HMP=y it keeps using the hmp_domains ordering,
+ * otherwise it falls back to a capacity based lookup.
+ */
+#ifdef CONFIG_SCHED_HMP
+#define sched_cpu_is_big(cpu)		hmp_cpu_is_fastest(cpu)
+#define sched_cpu_is_little(cpu)	hmp_cpu_is_slowest(cpu)
+#else
+/*
+ * Capacity based stand-ins for hmp_cpu_is_fastest()/hmp_cpu_is_slowest().
+ * They keep big/little detection working when the HMP core is disabled
+ * (CONFIG_SCHED_HMP=n) and no hmp_domains based lookup is available.
+ * False is returned while every CPU still reports the same capacity
+ * (early boot, before cpu_capacity_orig is initialised), so that a CPU is
+ * never mistaken for both the fastest and the slowest one.
+ */
+static inline unsigned int sched_cpu_is_fastest(int cpu)
+{
+	unsigned long cap, max_cap = 0, min_cap = ~0UL;
+	int i;
+
+	for_each_possible_cpu(i) {
+		cap = capacity_orig_of(i);
+		if (cap > max_cap)
+			max_cap = cap;
+		if (cap < min_cap)
+			min_cap = cap;
+	}
+
+	if (!max_cap || max_cap == min_cap)
+		return false;
+
+	return capacity_orig_of(cpu) == max_cap;
+}
+
+static inline unsigned int sched_cpu_is_slowest(int cpu)
+{
+	unsigned long cap, max_cap = 0, min_cap = ~0UL;
+	int i;
+
+	for_each_possible_cpu(i) {
+		cap = capacity_orig_of(i);
+		if (cap > max_cap)
+			max_cap = cap;
+		if (cap < min_cap)
+			min_cap = cap;
+	}
+
+	if (!max_cap || max_cap == min_cap)
+		return false;
+
+	return capacity_orig_of(cpu) == min_cap;
+}
+
+#define sched_cpu_is_big(cpu)		sched_cpu_is_fastest(cpu)
+#define sched_cpu_is_little(cpu)	sched_cpu_is_slowest(cpu)
+#endif
+
 extern unsigned int sysctl_sched_use_walt_cpu_util;
 extern unsigned int walt_ravg_window;
 extern bool walt_disabled;

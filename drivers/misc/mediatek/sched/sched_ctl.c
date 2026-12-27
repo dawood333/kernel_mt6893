@@ -482,10 +482,10 @@ int task_prefer_fit(struct task_struct *p, int cpu)
 	if (cpu_prefer(p) == SCHED_PREFER_NONE)
 		return 0;
 
-	if (task_prefer_little(p) && hmp_cpu_is_slowest(cpu))
+	if (task_prefer_little(p) && sched_cpu_is_little(cpu))
 		return 1;
 
-	if (task_prefer_big(p) && hmp_cpu_is_fastest(cpu))
+	if (task_prefer_big(p) && sched_cpu_is_big(cpu))
 		return 1;
 
 	return 0;
@@ -496,10 +496,10 @@ int task_prefer_match(struct task_struct *p, int cpu)
 	if (cpu_prefer(p) == SCHED_PREFER_NONE)
 		return 1;
 
-	if (task_prefer_little(p) && hmp_cpu_is_slowest(cpu))
+	if (task_prefer_little(p) && sched_cpu_is_little(cpu))
 		return 1;
 
-	if (task_prefer_big(p) && hmp_cpu_is_fastest(cpu))
+	if (task_prefer_big(p) && sched_cpu_is_big(cpu))
 		return 1;
 
 	return 0;
@@ -515,10 +515,10 @@ task_prefer_match_on_cpu(struct task_struct *p, int src_cpu, int target_cpu)
 	if (cpu_prefer(p) == SCHED_PREFER_NONE)
 		return 1;
 
-	if (task_prefer_little(p) && hmp_cpu_is_slowest(src_cpu))
+	if (task_prefer_little(p) && sched_cpu_is_little(src_cpu))
 		return 1;
 
-	if (task_prefer_big(p) && hmp_cpu_is_fastest(src_cpu))
+	if (task_prefer_big(p) && sched_cpu_is_big(src_cpu))
 		return 1;
 
 	return 0;
@@ -566,7 +566,7 @@ int aware_big_thermal(int cpu, struct task_struct *p)
 	int new_cpu = cpu;
 	unsigned long min_new_util, new_util;
 
-	if (hmp_cpu_is_fastest(cpu)) {
+	if (sched_cpu_is_big(cpu)) {
 		hmp_domain = hmp_cpu_domain(cpu);
 		cpus = cpumask_bits(&hmp_domain->possible_cpus);
 		last_cpu = find_last_bit(cpus, num_possible_cpus());
@@ -735,9 +735,11 @@ int set_sched_boost(unsigned int val)
 
 	mutex_lock(&sched_boost_mutex);
 	/* back to original setting*/
-	if (sched_boost_type == SCHED_ALL_BOOST)
+	if (sched_boost_type == SCHED_ALL_BOOST) {
+#ifdef CONFIG_SCHED_HMP
 		sched_scheduler_switch(SCHED_HYBRID_LB);
-	else if (sched_boost_type == SCHED_FG_BOOST)
+#endif
+	} else if (sched_boost_type == SCHED_FG_BOOST)
 		sched_unset_boost_fg();
 
 	sched_boost_type = val;
@@ -753,9 +755,11 @@ int set_sched_boost(unsigned int val)
 				sysctl_sched_isolation_hint_enable;
 		sysctl_sched_isolation_hint_enable = 0;
 
-		if (val == SCHED_ALL_BOOST)
+		if (val == SCHED_ALL_BOOST) {
+#ifdef CONFIG_SCHED_HMP
 			sched_scheduler_switch(SCHED_HMP_LB);
-		else if (val == SCHED_FG_BOOST)
+#endif
+		} else if (val == SCHED_FG_BOOST)
 			sched_set_boost_fg();
 	}
 	printk_deferred("[name:sched_boost&] sched boost: set %d\n",

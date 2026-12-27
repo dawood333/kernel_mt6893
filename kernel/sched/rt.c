@@ -1766,7 +1766,7 @@ static int mt_sched_interop_rt(int cpu, struct cpumask *lowest_mask)
 	trace_sched_interop(cpu, lowest_mask->bits[0]);
 
 	if (cpumask_test_cpu(cpu, lowest_mask) && idle_cpu(cpu)
-			&& hmp_cpu_is_slowest(cpu) && !cpu_isolated(cpu))
+			&& sched_cpu_is_little(cpu) && !cpu_isolated(cpu))
 		return cpu;
 
 	for_each_cpu(cpu, lowest_mask) {

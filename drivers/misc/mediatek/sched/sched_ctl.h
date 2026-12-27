@@ -36,8 +36,10 @@ extern int schedtune_task_boost(struct task_struct *tsk);
 #define schedtune_task_boost(tsk) 0
 #endif
 
+#ifdef CONFIG_SCHED_HMP
 extern unsigned int hmp_cpu_is_slowest(int cpu);
 extern unsigned int hmp_cpu_is_fastest(int cpu);
+#endif
 extern bool is_intra_domain(int prev, int target);
 extern unsigned long capacity_spare_without(int cpu, struct task_struct *p);
 #ifdef CONFIG_MACH_MT6873
