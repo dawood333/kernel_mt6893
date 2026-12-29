@@ -19,13 +19,19 @@
 
 /* ld/ldx fields */
 #define BPF_DW		0x18	/* double word (64-bit) */
-#define BPF_XADD	0xc0	/* exclusive add */
+#define BPF_ATOMIC	0xc0	/* atomic memory ops - op type in immediate */
+#define BPF_XADD	0xc0	/* exclusive add - legacy name */
 
 /* alu/jmp fields */
 #define BPF_MOV		0xb0	/* mov reg to reg */
 #define BPF_ARSH	0xc0	/* sign extending arithmetic shift right */
 
 /* change endianness of a register */
+/* atomic op type fields (stored in immediate) */
+#define BPF_FETCH	0x01	/* not an opcode on its own, used to build others */
+#define BPF_XCHG	(0xe0 | BPF_FETCH)	/* atomic exchange */
+#define BPF_CMPXCHG	(0xf0 | BPF_FETCH)	/* atomic compare-and-write */
+
 #define BPF_END		0xd0	/* flags for endianness conversion: */
 #define BPF_TO_LE	0x00	/* convert to little-endian */
 #define BPF_TO_BE	0x08	/* convert to big-endian */

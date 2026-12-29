@@ -1668,6 +1668,9 @@ static bool is_reg64(struct bpf_verifier_env *env, struct bpf_insn *insn,
 	}
 
 	if (class == BPF_STX) {
+		/* atomics zero-extend what they load, never patch them */
+		if (BPF_MODE(code) == BPF_ATOMIC)
+			return true;
 		if (reg->type != SCALAR_VALUE)
 			return true;
 		return BPF_SIZE(code) == BPF_DW;
@@ -1917,6 +1920,10 @@ static int backtrack_insn(struct bpf_verifier_env *env, int idx,
 		}
 		*stack_mask |= 1ull << spi;
 	} else if (class == BPF_STX || class == BPF_ST) {
+		/* fetching atomics write a register, give up on tracking */
+		if (class == BPF_STX && BPF_MODE(insn->code) == BPF_ATOMIC &&
+		    (insn->imm & BPF_FETCH))
+			return -ENOTSUPP;
 		if (*reg_mask & dreg)
 			/* stx & st shouldn't be using _scalar_ dst_reg
 			 * to access memory. It means backtracking
@@ -4185,13 +4192,38 @@ static int check_mem_access(struct bpf_verifier_env *env, int insn_idx, u32 regn
 	return err;
 }
 
-static int check_xadd(struct bpf_verifier_env *env, int insn_idx, struct bpf_insn *insn)
+static int check_atomic(struct bpf_verifier_env *env, int insn_idx, struct bpf_insn *insn)
 {
+	int load_reg = -1;
 	int err;
 
-	if ((BPF_SIZE(insn->code) != BPF_W && BPF_SIZE(insn->code) != BPF_DW) ||
-	    insn->imm != 0) {
-		verbose(env, "BPF_XADD uses reserved fields\n");
+	switch (insn->imm) {
+	case BPF_ADD:
+	case BPF_ADD | BPF_FETCH:
+	case BPF_AND:
+	case BPF_AND | BPF_FETCH:
+	case BPF_OR:
+	case BPF_OR | BPF_FETCH:
+	case BPF_XOR:
+	case BPF_XOR | BPF_FETCH:
+	case BPF_XCHG:
+	case BPF_CMPXCHG:
+		break;
+	default:
+		verbose(env, "BPF_ATOMIC uses invalid atomic opcode %02x\n",
+			insn->imm);
+		return -EINVAL;
+	}
+
+	/* only the arm64 JIT knows the new operations */
+	if (insn->imm != BPF_ADD && !IS_ENABLED(CONFIG_ARM64) &&
+	    env->prog->jit_requested) {
+		verbose(env, "atomic operation not supported by this JIT\n");
+		return -EINVAL;
+	}
+
+	if ((BPF_SIZE(insn->code) != BPF_W && BPF_SIZE(insn->code) != BPF_DW)) {
+		verbose(env, "BPF_ATOMIC uses reserved fields\n");
 		return -EINVAL;
 	}
 
@@ -4205,6 +4237,18 @@ static int check_xadd(struct bpf_verifier_env *env, int insn_idx, struct bpf_ins
 	if (err)
 		return err;
 
+	if (insn->imm == BPF_CMPXCHG) {
+		/* R0 holds the value to compare with */
+		err = check_reg_arg(env, BPF_REG_0, SRC_OP);
+		if (err)
+			return err;
+
+		if (is_pointer_value(env, BPF_REG_0)) {
+			verbose(env, "R0 leaks addr into mem\n");
+			return -EACCES;
+		}
+	}
+
 	if (is_pointer_value(env, insn->src_reg)) {
 		verbose(env, "R%d leaks addr into mem\n", insn->src_reg);
 		return -EACCES;
@@ -4214,19 +4258,43 @@ static int check_xadd(struct bpf_verifier_env *env, int insn_idx, struct bpf_ins
 	    is_pkt_reg(env, insn->dst_reg) ||
 	    is_flow_key_reg(env, insn->dst_reg) ||
 	    is_sk_reg(env, insn->dst_reg)) {
-		verbose(env, "BPF_XADD stores into R%d %s is not allowed\n",
+		verbose(env, "BPF_ATOMIC stores into R%d %s is not allowed\n",
 			insn->dst_reg,
 			reg_type_str[reg_state(env, insn->dst_reg)->type]);
 		return -EACCES;
 	}
 
-	/* check whether atomic_add can read the memory */
+	/* check whether the memory can be read */
 	err = check_mem_access(env, insn_idx, insn->dst_reg, insn->off,
 			       BPF_SIZE(insn->code), BPF_READ, -1, true);
 	if (err)
 		return err;
 
-	/* check whether atomic_add can write into the same memory */
+	if (insn->imm == BPF_CMPXCHG)
+		load_reg = BPF_REG_0;
+	else if (insn->imm & BPF_FETCH)
+		load_reg = insn->src_reg;
+
+	if (load_reg >= 0) {
+		/* the old value is loaded into load_reg */
+		err = check_reg_arg(env, load_reg, DST_OP);
+		if (err)
+			return err;
+
+		err = check_mem_access(env, insn_idx, insn->dst_reg, insn->off,
+				       BPF_SIZE(insn->code), BPF_READ, load_reg,
+				       true);
+		if (err)
+			return err;
+
+		/* don't allow a spilled pointer to be fetched */
+		if (cur_regs(env)[load_reg].type != SCALAR_VALUE) {
+			verbose(env, "atomic fetch of a pointer is not allowed\n");
+			return -EACCES;
+		}
+	}
+
+	/* check whether the memory can be written */
 	return check_mem_access(env, insn_idx, insn->dst_reg, insn->off,
 				BPF_SIZE(insn->code), BPF_WRITE, -1, true);
 }
@@ -10218,8 +10286,8 @@ static int do_check(struct bpf_verifier_env *env)
 		} else if (class == BPF_STX) {
 			enum bpf_reg_type *prev_dst_type, dst_reg_type;
 
-			if (BPF_MODE(insn->code) == BPF_XADD) {
-				err = check_xadd(env, env->insn_idx, insn);
+			if (BPF_MODE(insn->code) == BPF_ATOMIC) {
+				err = check_atomic(env, env->insn_idx, insn);
 				if (err)
 					return err;
 				env->insn_idx++;
@@ -10620,7 +10688,8 @@ static int resolve_pseudo_ldimm64(struct bpf_verifier_env *env)
 
 		if (BPF_CLASS(insn->code) == BPF_STX &&
 		    ((BPF_MODE(insn->code) != BPF_MEM &&
-		      BPF_MODE(insn->code) != BPF_XADD) || insn->imm != 0)) {
+		      BPF_MODE(insn->code) != BPF_ATOMIC) ||
+		     (BPF_MODE(insn->code) == BPF_MEM && insn->imm != 0))) {
 			verbose(env, "BPF_STX uses reserved fields\n");
 			return -EINVAL;
 		}

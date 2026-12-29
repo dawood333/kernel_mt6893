@@ -323,6 +323,74 @@ static void build_epilogue(struct jit_ctx *ctx)
 	emit(A64_RET(A64_LR), ctx);
 }
 
+/*
+ * Every atomic except the plain add: a LDXR/STLXR loop followed by a full
+ * barrier, which is valid with and without LSE.
+ */
+static int emit_atomic_llsc(const struct bpf_insn *insn, struct jit_ctx *ctx)
+{
+	const u8 dst = bpf2a64[insn->dst_reg];
+	const u8 src = bpf2a64[insn->src_reg];
+	const u8 r0 = bpf2a64[BPF_REG_0];
+	const u8 tmp = bpf2a64[TMP_REG_1];
+	const u8 old = bpf2a64[TMP_REG_2];
+	const u8 new = bpf2a64[TMP_REG_3];
+	const u8 status = A64_R(16);
+	const bool isdw = BPF_SIZE(insn->code) == BPF_DW;
+	const bool fetch = insn->imm & BPF_FETCH;
+	u8 reg = dst;
+
+	if (insn->off) {
+		emit_a64_mov_i(1, tmp, insn->off, ctx);
+		emit(A64_ADD(1, tmp, tmp, dst), ctx);
+		reg = tmp;
+	}
+
+	if (insn->imm == BPF_CMPXCHG) {
+		emit(A64_LDXR(isdw, old, reg), ctx);
+		emit(A64_CMP(isdw, old, r0), ctx);
+		/* skip STLXR, CBNZ and DMB on mismatch */
+		emit(A64_B_(A64_COND_NE, 4), ctx);
+		emit(A64_STLXR(isdw, src, reg, status), ctx);
+		emit(A64_CBNZ(0, status, -4), ctx);
+		emit(A64_DMB_ISH, ctx);
+		emit(A64_MOV(isdw, r0, old), ctx);
+		return 0;
+	}
+
+	if (insn->imm == BPF_XCHG) {
+		emit(A64_LDXR(isdw, old, reg), ctx);
+		emit(A64_STLXR(isdw, src, reg, status), ctx);
+		emit(A64_CBNZ(0, status, -2), ctx);
+	} else {
+		emit(A64_LDXR(isdw, old, reg), ctx);
+		switch (insn->imm & ~BPF_FETCH) {
+		case BPF_ADD:
+			emit(A64_ADD(isdw, new, old, src), ctx);
+			break;
+		case BPF_AND:
+			emit(A64_AND(isdw, new, old, src), ctx);
+			break;
+		case BPF_OR:
+			emit(A64_ORR(isdw, new, old, src), ctx);
+			break;
+		case BPF_XOR:
+			emit(A64_EOR(isdw, new, old, src), ctx);
+			break;
+		default:
+			pr_err_once("unknown atomic op %02x\n", insn->imm);
+			return -EINVAL;
+		}
+		emit(A64_STLXR(isdw, new, reg, status), ctx);
+		emit(A64_CBNZ(0, status, -3), ctx);
+	}
+	emit(A64_DMB_ISH, ctx);
+	if (fetch)
+		emit(A64_MOV(isdw, src, old), ctx);
+
+	return 0;
+}
+
 /* JITs an eBPF instruction.
  * Returns:
  * 0  - successfully JITed an 8-byte eBPF instruction.
@@ -762,6 +830,13 @@ emit_cond_jmp:
 	case BPF_STX | BPF_XADD | BPF_W:
 	/* STX XADD: lock *(u64 *)(dst + off) += src */
 	case BPF_STX | BPF_XADD | BPF_DW:
+		if (insn->imm != BPF_ADD) {
+			int ret = emit_atomic_llsc(insn, ctx);
+
+			if (ret)
+				return ret;
+			break;
+		}
 		if (!off) {
 			reg = dst;
 		} else {

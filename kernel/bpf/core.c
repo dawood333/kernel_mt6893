@@ -1340,8 +1340,8 @@ EXPORT_SYMBOL_GPL(__bpf_call_base);
 	INSN_3(STX, MEM,  H),			\
 	INSN_3(STX, MEM,  W),			\
 	INSN_3(STX, MEM,  DW),			\
-	INSN_3(STX, XADD, W),			\
-	INSN_3(STX, XADD, DW),			\
+	INSN_3(STX, ATOMIC, W),			\
+	INSN_3(STX, ATOMIC, DW),			\
 	/*   Immediate based. */		\
 	INSN_3(ST, MEM, B),			\
 	INSN_3(ST, MEM, H),			\
@@ -1684,14 +1684,65 @@ out:
 	LDST(DW, u64)
 #undef LDST
 
-	STX_XADD_W: /* lock xadd *(u32 *)(dst_reg + off16) += src_reg */
-		atomic_add((u32) SRC, (atomic_t *)(unsigned long)
-			   (DST + insn->off));
+#define ATOMIC_ALU(BOP, KOP)						\
+		case BOP:						\
+			atomic_##KOP((u32) SRC, (atomic_t *)addr);	\
+			break;						\
+		case BOP | BPF_FETCH:					\
+			SRC = (u32) atomic_fetch_##KOP((u32) SRC,	\
+						       (atomic_t *)addr);\
+			break;
+#define ATOMIC64_ALU(BOP, KOP)						\
+		case BOP:						\
+			atomic64_##KOP((u64) SRC, (atomic64_t *)addr);	\
+			break;						\
+		case BOP | BPF_FETCH:					\
+			SRC = (u64) atomic64_fetch_##KOP((u64) SRC,	\
+						(atomic64_t *)addr);	\
+			break;
+
+	STX_ATOMIC_W: {
+		void *addr = (void *)(unsigned long)(DST + insn->off);
+
+		switch (IMM) {
+		ATOMIC_ALU(BPF_ADD, add)
+		ATOMIC_ALU(BPF_AND, and)
+		ATOMIC_ALU(BPF_OR, or)
+		ATOMIC_ALU(BPF_XOR, xor)
+		case BPF_XCHG:
+			SRC = (u32) atomic_xchg((atomic_t *)addr, (u32) SRC);
+			break;
+		case BPF_CMPXCHG:
+			BPF_R0 = (u32) atomic_cmpxchg((atomic_t *)addr,
+						      (u32) BPF_R0, (u32) SRC);
+			break;
+		default:
+			goto default_label;
+		}
 		CONT;
-	STX_XADD_DW: /* lock xadd *(u64 *)(dst_reg + off16) += src_reg */
-		atomic64_add((u64) SRC, (atomic64_t *)(unsigned long)
-			     (DST + insn->off));
+	}
+	STX_ATOMIC_DW: {
+		void *addr = (void *)(unsigned long)(DST + insn->off);
+
+		switch (IMM) {
+		ATOMIC64_ALU(BPF_ADD, add)
+		ATOMIC64_ALU(BPF_AND, and)
+		ATOMIC64_ALU(BPF_OR, or)
+		ATOMIC64_ALU(BPF_XOR, xor)
+		case BPF_XCHG:
+			SRC = (u64) atomic64_xchg((atomic64_t *)addr, (u64) SRC);
+			break;
+		case BPF_CMPXCHG:
+			BPF_R0 = (u64) atomic64_cmpxchg((atomic64_t *)addr,
+							(u64) BPF_R0, (u64) SRC);
+			break;
+		default:
+			goto default_label;
+		}
 		CONT;
+	}
+#undef ATOMIC_ALU
+#undef ATOMIC64_ALU
 
 	default_label:
 		/* If we ever reach this, we have a bug somewhere. Die hard here
