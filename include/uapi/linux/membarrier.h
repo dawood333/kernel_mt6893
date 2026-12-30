@@ -79,6 +79,13 @@ enum membarrier_cmd {
 	/* ARM64 exception return is a context synchronization event. */
 	MEMBARRIER_CMD_PRIVATE_EXPEDITED_SYNC_CORE = (1 << 5),
 	MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED_SYNC_CORE = (1 << 6),
+	MEMBARRIER_CMD_PRIVATE_EXPEDITED_RSEQ		= (1 << 7),
+	MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED_RSEQ	= (1 << 8),
+};
+
+/* flags for MEMBARRIER_CMD_PRIVATE_EXPEDITED_RSEQ */
+enum membarrier_cmd_flag {
+	MEMBARRIER_CMD_FLAG_CPU		= (1 << 0),
 };
 
 #endif /* _UAPI_LINUX_MEMBARRIER_H */

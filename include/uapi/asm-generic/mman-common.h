@@ -65,6 +65,9 @@
 #define MADV_COLD 20		/* deactivate these pages */
 #define MADV_PAGEOUT 21		/* reclaim these pages */
 
+/* MAP_FIXED which doesn't unmap underlying mapping */
+#define MAP_FIXED_NOREPLACE	0x100000
+
 /* compatibility flags */
 #define MAP_FILE	0
 
