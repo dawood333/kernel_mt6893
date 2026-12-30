@@ -963,4 +963,7 @@ asmlinkage long sys_process_madvise(int pidfd, const struct iovec __user *vec,
 				    size_t vlen, int behavior,
 				    unsigned int flags);
 
+struct rseq;
+asmlinkage long sys_rseq(struct rseq __user *rseq, uint32_t rseq_len,
+			int flags, uint32_t sig);
 #endif
