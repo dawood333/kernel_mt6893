@@ -1,4 +1,4 @@
-name: Build Chopin or Ares newkernel
+name: Build Chopin or Ares kernel
 run-name: Build ${{ inputs.device }} kernel (${{ inputs.mode }})
 
 on:
