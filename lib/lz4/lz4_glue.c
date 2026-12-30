@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * Glue between the kernel LZ4 API (include/linux/lz4.h) and upstream
- * LZ4 v1.10.0 in this directory.
+ * LZ4 v1.12.0 in this directory.
  *
  * The kernel API passes an explicit workspace ('wrkmem') to the
  * compressors, which maps 1:1 onto upstream's public *_extState()
@@ -83,4 +83,4 @@ EXPORT_SYMBOL(LZ4_decompress_safe_partial);
 EXPORT_SYMBOL(LZ4_decompress_fast);
 
 MODULE_LICENSE("Dual BSD/GPL");
-MODULE_DESCRIPTION("LZ4 compressor/decompressor (upstream v1.10.0)");
+MODULE_DESCRIPTION("LZ4 compressor/decompressor (upstream v1.12.0)");
