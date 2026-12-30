@@ -70,7 +70,14 @@ fi
 jobs=${BUILD_JOBS:-$(nproc)}
 # Generate SELinux and init headers before compiling the rest of the tree.
 "${kmake[@]}" -j"$jobs" security/selinux/ init/
-"${kmake[@]}" -j"$jobs" Image.gz-dtb
-test -s "$output/arch/arm64/boot/Image.gz-dtb"
+# Build the compressed kernel and the SoC DTB separately (no appended DTB).
+"${kmake[@]}" -j"$jobs" Image.gz
+"${kmake[@]}" -j"$jobs" mediatek/mt6893.dtb
+rm -rf "$output/split"
+mkdir -p "$output/split"
+cp "$output/arch/arm64/boot/Image.gz" "$output/split/Image.gz"
+cp "$output/arch/arm64/boot/dts/mediatek/mt6893.dtb" "$output/split/mt6893.dtb"
+test -s "$output/split/Image.gz"
+test -s "$output/split/mt6893.dtb"
 printf 'device=%s\nmode=%s\nkernel_commit=%s\nbakasu_commit=%s\ndroidspaces=%s\n' \
     "$device" "$mode" "$(git rev-parse HEAD)" "$bakasu_commit" "$droidspaces" > "$output/build-info.txt"
