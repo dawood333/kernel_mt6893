@@ -14,7 +14,7 @@
  * Copyright (C) 2011-2024, Yann Collet.
  * BSD 2-Clause License (http://www.opensource.org/licenses/bsd-license.php)
  *
- * The implementation in lib/lz4/ is upstream LZ4 v1.12.0
+ * The implementation in lib/lz4/ is upstream LZ4 v1.10.0
  * (https://github.com/lz4/lz4) built in freestanding mode; the wrappers
  * taking an explicit workspace live in lib/lz4/lz4_glue.c.
  *

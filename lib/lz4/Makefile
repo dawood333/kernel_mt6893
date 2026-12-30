@@ -1,6 +1,6 @@
 ccflags-y += -O3
 
-# Upstream LZ4 v1.12.0 in freestanding mode (no libc, no heap).
+# Upstream LZ4 v1.10.0 in freestanding mode (no libc, no heap).
 # LZ4HC_HEAPMODE=0 up front: lz4hc.c defaults it to 1 before lz4.h's
 # freestanding block can force it to 0, which would only warn.
 ccflags-y += -DLZ4_FREESTANDING=1 -DLZ4HC_HEAPMODE=0 \
@@ -25,8 +25,3 @@ ccflags-y += \
 obj-$(CONFIG_LZ4_COMPRESS) += lz4.o lz4_glue.o
 obj-$(CONFIG_LZ4_DECOMPRESS) += lz4.o lz4_glue.o
 obj-$(CONFIG_LZ4HC_COMPRESS) += lz4.o lz4hc.o lz4_glue.o
-
-# An earlier update to v1.11.1 broke Wi-Fi on this platform with the fast
-# decode loop enabled, and the root cause was never found. Keep it off until
-# it has been tested on a device.
-ccflags-y += -DLZ4_FAST_DEC_LOOP=0
