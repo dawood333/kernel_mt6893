@@ -56,7 +56,7 @@ jobs=${BUILD_JOBS:-$(nproc)}
 "${kmake[@]}" -j"$jobs" security/selinux/ init/
 # Build the compressed kernel and Ares SoC DTB as independent targets.
 "${kmake[@]}" -j"$jobs" Image.gz
-"${kmake[@]}" -j"$jobs" arch/arm64/boot/dts/mediatek/mt6893.dtb
+"${kmake[@]}" -j"$jobs" mediatek/mt6893.dtb
 
 kernel="$output/arch/arm64/boot/Image.gz"
 dtb="$output/arch/arm64/boot/dts/mediatek/mt6893.dtb"
