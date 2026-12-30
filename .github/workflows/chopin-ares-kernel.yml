@@ -96,7 +96,8 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           path: |
-            ${{ runner.temp }}/kernel-out/arch/arm64/boot/Image.gz-dtb
+            ${{ runner.temp }}/kernel-out/split/Image.gz
+            ${{ runner.temp }}/kernel-out/split/mt6893.dtb
             ${{ runner.temp }}/kernel-out/.config
             ${{ runner.temp }}/kernel-out/build-info.txt
             ${{ runner.temp }}/kernel-build.log
